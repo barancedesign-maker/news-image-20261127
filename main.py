@@ -198,8 +198,19 @@ def draw_briefs_panel(draw, top, content_width):
     draw.rectangle(
         [MARGIN, top, PAGE_W - MARGIN, panel_bottom], fill=PANEL_BG
     )
+    # Finish the panel with a thin outline on the remaining three
+    # sides so the tinted ground reads as one deliberate box, and keep
+    # the heavier red rule across the top as its heading underline.
+    draw.rectangle(
+        [MARGIN, top, PAGE_W - MARGIN, panel_bottom], outline=RULE, width=1
+    )
     draw.line(
         [(MARGIN, top), (PAGE_W - MARGIN, top)], fill=ACCENT, width=4
+    )
+    draw.line(
+        [(MARGIN, panel_bottom), (PAGE_W - MARGIN, panel_bottom)],
+        fill=ACCENT,
+        width=2,
     )
     heading_font = font(FONT_SANS_BOLD, 30)
     draw.text((MARGIN + 28, top + 20), "IN BRIEF", font=heading_font, fill=ACCENT)
@@ -225,6 +236,11 @@ def render_poster():
     draw = ImageDraw.Draw(image)
     content_width = PAGE_W - 2 * MARGIN
     right_edge = PAGE_W - MARGIN
+
+    # A fine outer frame, inset well outside the text margins, gives
+    # the sheet a finished printed-page edge without touching any of
+    # the composed content inside it.
+    draw.rectangle([30, 30, PAGE_W - 30, PAGE_H - 30], outline=HAIRLINE, width=2)
 
     # Running head: dateline on the left, edition note on the right,
     # held between two thin rules.
