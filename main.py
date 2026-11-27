@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
-"""Sum up Friday 27 November 2026's world news in a single image.
+"""One-image summary of the world news for Friday 27 November 2026.
 
-Renders a one-page newspaper-style poster (1600x2400 PNG) from the day's
-verified headlines. Every story below was reported by wire services or
-major outlets on 27 November 2026; sources are credited in the footer.
+This program builds a single newspaper-style poster as a PNG
+(1600 x 2400).  All of the stories it prints were reported on
+27 November 2026 by wire services or major news outlets, and the
+footer of the poster credits those sources.
 """
 
 from PIL import Image, ImageDraw, ImageFont
 
-WIDTH = 1600
-HEIGHT = 2400
+# --- Page geometry and palette -------------------------------------------
+# A tall portrait page with generous side margins.  The colours are
+# the newspaper style chosen for this entry: warm cream paper, near
+# black ink and a deep red used sparingly for accents and rules.
+
+PAGE_W = 1600
+PAGE_H = 2400
 MARGIN = 90
 
 PAPER = (250, 247, 240)
@@ -17,16 +23,25 @@ INK = (24, 24, 28)
 ACCENT = (142, 26, 26)
 RULE = (60, 60, 66)
 FAINT = (110, 106, 98)
+HAIRLINE = (196, 190, 178)
+PANEL_BG = (243, 238, 228)
 
-SERIF_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
-SERIF = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
-SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-SANS_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+# --- Typefaces ------------------------------------------------------------
+# DejaVu is present on the build machine; serif faces carry the
+# headlines and body copy, sans faces carry the small labels.
+
+FONT_SERIF_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
+FONT_SERIF = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
+FONT_SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+FONT_SANS_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+
+# --- Editorial content ----------------------------------------------------
 
 MASTHEAD = "THE WORLD TODAY"
 DATELINE = "FRIDAY, NOVEMBER 27, 2026"
+EDITION_NOTE = "ONE IMAGE - THE DAY IN NEWS"
 
-LEAD = {
+LEAD_STORY = {
     "kicker": "SPACE",
     "headline": "US clears SpaceX to launch up to a million orbital data-centre satellites",
     "dek": (
@@ -36,7 +51,7 @@ LEAD = {
     ),
 }
 
-STORIES = [
+MAIN_STORIES = [
     {
         "kicker": "UNITED STATES",
         "headline": "Thanksgiving storm postpones New York parade for first time in a century",
@@ -84,7 +99,7 @@ STORIES = [
     },
 ]
 
-BRIEFS = [
+BRIEF_ITEMS = [
     "North Korea's Kim Jong Un vows to expand the country's nuclear arsenal despite a US diplomatic overture.",
     "Rescuers in Indonesia search for workers trapped in an illegal gold mine; 13 deaths are confirmed.",
     "Ebola cases in the Democratic Republic of Congo pass 12,000 confirmed, health authorities report.",
@@ -92,125 +107,171 @@ BRIEFS = [
     "Chess: champion D. Gukesh draws his second World Championship game against Javokhir Sindarov.",
 ]
 
-FOOTER = "The day's world news, in a single image - Friday, November 27, 2026"
-SOURCES = "Sources: Associated Press, Agence France-Presse and same-day reports in The Economic Times, NDTV and EdexLive"
+FOOTER_LINE = "The day's world news, in a single image - Friday, November 27, 2026"
+SOURCES_LINE = "Sources: Associated Press, Agence France-Presse and same-day reports in The Economic Times, NDTV and EdexLive"
+OUTPUT_NAME = "news-2026-11-27.png"
 
 
-def load(path, size):
+# --- Small drawing helpers -------------------------------------------------
+
+def font(path, size):
+    """Load a TrueType face at the requested size."""
     return ImageFont.truetype(path, size)
 
 
-def wrap(draw, text, fnt, max_width):
-    """Greedy word wrap against pixel width."""
-    lines, current = [], ""
+def wrap_text(draw, text, fnt, max_width):
+    """Split *text* into lines that each fit inside *max_width* pixels."""
+    lines = []
+    pending = ""
     for word in text.split():
-        trial = word if not current else current + " " + word
-        if draw.textlength(trial, font=fnt) <= max_width:
-            current = trial
-        else:
-            if current:
-                lines.append(current)
-            current = word
-    if current:
-        lines.append(current)
+        candidate = word if pending == "" else pending + " " + word
+        if draw.textlength(candidate, font=fnt) <= max_width:
+            pending = candidate
+            continue
+        if pending:
+            lines.append(pending)
+        pending = word
+    if pending:
+        lines.append(pending)
     return lines
 
 
-def centered(draw, y, text, fnt, fill):
-    w = draw.textlength(text, font=fnt)
-    draw.text(((WIDTH - w) / 2, y), text, font=fnt, fill=fill)
-    return y + fnt.size
+def draw_centered(draw, top, text, fnt, colour):
+    """Draw *text* centred on the page; return the y below the line."""
+    text_w = draw.textlength(text, font=fnt)
+    draw.text(((PAGE_W - text_w) / 2, top), text, font=fnt, fill=colour)
+    return top + fnt.size
 
 
-def story_block(draw, x, y, width, story, headline_size, dek_size):
-    """Draw one story; return the y just below it."""
-    kicker_f = load(SANS_BOLD, 26)
-    head_f = load(SERIF_BOLD, headline_size)
-    dek_f = load(SERIF, dek_size)
-    draw.text((x, y), story["kicker"], font=kicker_f, fill=ACCENT)
-    y += 40
-    for line in wrap(draw, story["headline"], head_f, width):
-        draw.text((x, y), line, font=head_f, fill=INK)
-        y += int(headline_size * 1.22)
-    y += 8
-    for line in wrap(draw, story["dek"], dek_f, width):
-        draw.text((x, y), line, font=dek_f, fill=INK)
-        y += int(dek_size * 1.35)
-    return y
+def draw_story(draw, left, top, width, story, headline_size, dek_size):
+    """Draw a kicker, a wrapped headline and a wrapped dek.
+
+    Returns the vertical position immediately below the story so the
+    caller can stack the next block underneath it.
+    """
+    kicker_font = font(FONT_SANS_BOLD, 26)
+    headline_font = font(FONT_SERIF_BOLD, headline_size)
+    dek_font = font(FONT_SERIF, dek_size)
+
+    cursor = top
+    draw.text((left, cursor), story["kicker"], font=kicker_font, fill=ACCENT)
+    cursor += 40
+    for line in wrap_text(draw, story["headline"], headline_font, width):
+        draw.text((left, cursor), line, font=headline_font, fill=INK)
+        cursor += int(headline_size * 1.22)
+    cursor += 8
+    for line in wrap_text(draw, story["dek"], dek_font, width):
+        draw.text((left, cursor), line, font=dek_font, fill=INK)
+        cursor += int(dek_size * 1.35)
+    return cursor
 
 
-def render():
-    img = Image.new("RGB", (WIDTH, HEIGHT), PAPER)
-    draw = ImageDraw.Draw(img)
-    inner = WIDTH - 2 * MARGIN
+# --- Page composition -------------------------------------------------------
 
-    # Top bar with dateline and edition note.
-    bar_f = load(SANS, 26)
-    draw.line([(MARGIN, 46), (WIDTH - MARGIN, 46)], fill=RULE, width=2)
-    draw.text((MARGIN, 60), DATELINE, font=bar_f, fill=FAINT)
-    note = "ONE IMAGE - THE DAY IN NEWS"
-    draw.text((WIDTH - MARGIN - draw.textlength(note, font=bar_f), 60), note, font=bar_f, fill=FAINT)
-    draw.line([(MARGIN, 104), (WIDTH - MARGIN, 104)], fill=RULE, width=2)
+def choose_brief_size(draw, panel_top, panel_bottom, column_width):
+    """Pick the largest brief type size whose columns fit the panel.
 
-    # Masthead.
-    y = centered(draw, 128, MASTHEAD, load(SERIF_BOLD, 108), INK)
-    draw.line([(MARGIN, y + 22), (WIDTH - MARGIN, y + 22)], fill=ACCENT, width=6)
-    draw.line([(MARGIN, y + 36), (WIDTH - MARGIN, y + 36)], fill=RULE, width=2)
+    Briefs alternate between two columns, so the column heights are
+    accumulated per column and the tallest one decides the fit.
+    """
+    for size in (25, 23, 21):
+        trial = font(FONT_SERIF, size)
+        column_heights = [0, 0]
+        for index, brief in enumerate(BRIEF_ITEMS):
+            line_count = len(wrap_text(draw, brief, trial, column_width - 30))
+            column_heights[index % 2] += line_count * (size + 6) + 18
+        if panel_top + 74 + max(column_heights) <= panel_bottom - 14:
+            return size, size + 6
+    return 21, 27
 
-    # Lead story, full width.
-    y = story_block(draw, MARGIN, y + 66, inner, LEAD, 52, 32)
+
+def draw_briefs_panel(draw, top, content_width):
+    """Draw the tinted 'IN BRIEF' panel; it runs down to a fixed bottom."""
+    panel_bottom = PAGE_H - 190
+    gap_between_columns = 60
+    column_width = (content_width - 56 - gap_between_columns) // 2
+
+    brief_size, brief_step = choose_brief_size(
+        draw, top, panel_bottom, column_width
+    )
+
+    draw.rectangle(
+        [MARGIN, top, PAGE_W - MARGIN, panel_bottom], fill=PANEL_BG
+    )
+    draw.line(
+        [(MARGIN, top), (PAGE_W - MARGIN, top)], fill=ACCENT, width=4
+    )
+    heading_font = font(FONT_SANS_BOLD, 30)
+    draw.text((MARGIN + 28, top + 20), "IN BRIEF", font=heading_font, fill=ACCENT)
+
+    body_font = font(FONT_SERIF, brief_size)
+    column_left = [MARGIN + 28, MARGIN + 28 + column_width + gap_between_columns]
+    column_cursor = [top + 74, top + 74]
+    for index, brief in enumerate(BRIEF_ITEMS):
+        column = index % 2
+        x = column_left[column]
+        y = column_cursor[column]
+        # A small red bullet marks the start of each brief.
+        draw.ellipse([x, y + 8, x + 11, y + 19], fill=ACCENT)
+        for line in wrap_text(draw, brief, body_font, column_width - 30):
+            draw.text((x + 30, y), line, font=body_font, fill=INK)
+            y += brief_step
+        column_cursor[column] = y + 18
+
+
+def render_poster():
+    """Compose the whole page and save it as a PNG."""
+    image = Image.new("RGB", (PAGE_W, PAGE_H), PAPER)
+    draw = ImageDraw.Draw(image)
+    content_width = PAGE_W - 2 * MARGIN
+    right_edge = PAGE_W - MARGIN
+
+    # Running head: dateline on the left, edition note on the right,
+    # held between two thin rules.
+    small_font = font(FONT_SANS, 26)
+    draw.line([(MARGIN, 46), (right_edge, 46)], fill=RULE, width=2)
+    draw.text((MARGIN, 60), DATELINE, font=small_font, fill=FAINT)
+    note_width = draw.textlength(EDITION_NOTE, font=small_font)
+    draw.text((right_edge - note_width, 60), EDITION_NOTE, font=small_font, fill=FAINT)
+    draw.line([(MARGIN, 104), (right_edge, 104)], fill=RULE, width=2)
+
+    # Masthead, underlined with a thick red rule and a thin dark one.
+    y = draw_centered(draw, 128, MASTHEAD, font(FONT_SERIF_BOLD, 108), INK)
+    draw.line([(MARGIN, y + 22), (right_edge, y + 22)], fill=ACCENT, width=6)
+    draw.line([(MARGIN, y + 36), (right_edge, y + 36)], fill=RULE, width=2)
+
+    # The lead story spans the full width, followed by a heavier rule.
+    y = draw_story(draw, MARGIN, y + 66, content_width, LEAD_STORY, 52, 32)
     y += 26
-    draw.line([(MARGIN, y), (WIDTH - MARGIN, y)], fill=RULE, width=3)
+    draw.line([(MARGIN, y), (right_edge, y)], fill=RULE, width=3)
 
-    # Remaining stories stacked, with hairline rules between them.
+    # The remaining stories follow in a single column; a pale hairline
+    # separates each one from the story above it.
     y += 32
-    for i, story in enumerate(STORIES):
-        if i:
-            draw.line([(MARGIN, y - 15), (WIDTH - MARGIN, y - 15)], fill=(196, 190, 178), width=1)
-        y = story_block(draw, MARGIN, y, inner, story, 38, 28)
+    for position, story in enumerate(MAIN_STORIES):
+        if position > 0:
+            draw.line(
+                [(MARGIN, y - 15), (right_edge, y - 15)], fill=HAIRLINE, width=1
+            )
+        y = draw_story(draw, MARGIN, y, content_width, story, 38, 28)
         y += 28
 
-    # "In brief" panel: short items in two columns over a tinted ground.
-    # Pick the largest brief font whose two columns still fit the panel.
-    panel_top = y + 6
-    panel_bottom = HEIGHT - 190
-    col_gap = 60
-    col_w = (inner - 56 - col_gap) // 2
-    brief_size, brief_step = 21, 27
-    for size in (25, 23, 21):
-        trial_f = load(SERIF, size)
-        heights = [0, 0]
-        for idx, brief in enumerate(BRIEFS):
-            heights[idx % 2] += len(wrap(draw, brief, trial_f, col_w - 30)) * (size + 6) + 18
-        if panel_top + 74 + max(heights) <= panel_bottom - 14:
-            brief_size, brief_step = size, size + 6
-            break
-    draw.rectangle([MARGIN, panel_top, WIDTH - MARGIN, panel_bottom], fill=(243, 238, 228))
-    draw.line([(MARGIN, panel_top), (WIDTH - MARGIN, panel_top)], fill=ACCENT, width=4)
-    brief_head_f = load(SANS_BOLD, 30)
-    draw.text((MARGIN + 28, panel_top + 20), "IN BRIEF", font=brief_head_f, fill=ACCENT)
-    brief_f = load(SERIF, brief_size)
-    col_x = [MARGIN + 28, MARGIN + 28 + col_w + col_gap]
-    col_y = [panel_top + 74, panel_top + 74]
-    for idx, brief in enumerate(BRIEFS):
-        c = idx % 2
-        x, yy = col_x[c], col_y[c]
-        draw.ellipse([x, yy + 8, x + 11, yy + 19], fill=ACCENT)
-        for line in wrap(draw, brief, brief_f, col_w - 30):
-            draw.text((x + 30, yy), line, font=brief_f, fill=INK)
-            yy += brief_step
-        col_y[c] = yy + 18
+    draw_briefs_panel(draw, y + 6, content_width)
 
-    # Footer.
-    fy = HEIGHT - 150
-    draw.line([(MARGIN, fy), (WIDTH - MARGIN, fy)], fill=RULE, width=2)
-    draw.line([(MARGIN, fy + 8), (WIDTH - MARGIN, fy + 8)], fill=ACCENT, width=6)
-    centered(draw, fy + 28, FOOTER, load(SERIF, 28), INK)
-    centered(draw, fy + 72, SOURCES, load(SANS, 22), FAINT)
+    # Colophon: a pair of rules, then the footer line and the sources.
+    footer_top = PAGE_H - 150
+    draw.line([(MARGIN, footer_top), (right_edge, footer_top)], fill=RULE, width=2)
+    draw.line(
+        [(MARGIN, footer_top + 8), (right_edge, footer_top + 8)],
+        fill=ACCENT,
+        width=6,
+    )
+    draw_centered(draw, footer_top + 28, FOOTER_LINE, font(FONT_SERIF, 28), INK)
+    draw_centered(draw, footer_top + 72, SOURCES_LINE, font(FONT_SANS, 22), FAINT)
 
-    img.save("news-2026-11-27.png")
-    print("wrote news-2026-11-27.png", img.size)
+    image.save(OUTPUT_NAME)
+    print("wrote", OUTPUT_NAME, image.size)
 
 
 if __name__ == "__main__":
-    render()
+    render_poster()
