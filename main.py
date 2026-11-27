@@ -7,6 +7,8 @@ This program builds a single newspaper-style poster as a PNG
 footer of the poster credits those sources.
 """
 
+import os
+
 from PIL import Image, ImageDraw, ImageFont
 
 # --- Page geometry and palette -------------------------------------------
@@ -115,8 +117,44 @@ OUTPUT_NAME = "news-2026-11-27.png"
 # --- Small drawing helpers -------------------------------------------------
 
 def font(path, size):
-    """Load a TrueType face at the requested size."""
-    return ImageFont.truetype(path, size)
+    """Load a TrueType face at the requested size.
+
+    Tries the requested path first so local rendering is unchanged,
+    then representative alternative locations for the same families,
+    and finally Pillow's default font as a last resort.
+    """
+    try:
+        return ImageFont.truetype(path, size)
+    except (OSError, IOError):
+        pass
+    filename = os.path.basename(path)
+    alternatives = [
+        os.path.join("/usr/share/fonts/truetype/dejavu", filename),
+        os.path.join("/usr/share/fonts/dejavu", filename),
+        os.path.join("/usr/share/fonts/truetype/dejavu-sans-fonts", filename),
+        os.path.join("/usr/share/fonts/dejavu-sans-fonts", filename),
+        os.path.join("/usr/share/fonts/TTF", filename),
+        os.path.join("/usr/share/fonts/truetype/liberation", filename),
+        os.path.join("/usr/share/fonts/liberation", filename),
+        os.path.join("/usr/share/fonts/truetype/liberation2", filename),
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+    ]
+    seen = {path}
+    for candidate in alternatives:
+        if candidate in seen:
+            continue
+        seen.add(candidate)
+        try:
+            return ImageFont.truetype(candidate, size)
+        except (OSError, IOError):
+            continue
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
 
 
 def wrap_text(draw, text, fnt, max_width):
@@ -285,8 +323,10 @@ def render_poster():
     draw_centered(draw, footer_top + 28, FOOTER_LINE, font(FONT_SERIF, 28), INK)
     draw_centered(draw, footer_top + 72, SOURCES_LINE, font(FONT_SANS, 22), FAINT)
 
-    image.save(OUTPUT_NAME)
-    print("wrote", OUTPUT_NAME, image.size)
+    output_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "."
+    output_path = os.path.join(output_dir, OUTPUT_NAME)
+    image.save(output_path)
+    print("wrote", output_path, image.size)
 
 
 if __name__ == "__main__":
